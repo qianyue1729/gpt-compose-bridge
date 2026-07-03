@@ -1,105 +1,120 @@
-# GPT-Compose Bridge v1
+# GPT-Compose Bridge
 
-Cursor Compose 作为本地取证/执行 subagent，外部 GPT（ChatGPT 等）作为上级架构师/审稿人。GPT 无法直接读取仓库，因此 Compose 必须先收集真实证据，再交给 GPT 推理，最后在本地验证并执行。
+Cursor Compose 作为本地取证/执行 subagent，外部 GPT 作为上级架构师/审稿人。GPT 无法直接读取仓库；用户**只负责整段复制粘贴**，不在中间整理、裁剪或改写。
+
+**v1.2 主题：** `Evidence Request + Anti-Anchoring + Relay-Safe Copy/Paste`
 
 ```
-Evidence → GPT Reasoning → Local Verification → Patch → Test → Evidence
+COMPOSE_TO_GPT → 用户原样复制 → GPT → GPT_TO_COMPOSE → 用户原样复制 → Compose → COMPOSE_RESULT
 ```
+
+## Relay-Safe Copy/Paste Workflow
+
+用户不编辑桥接消息。只做搬运：
+
+```text
+1. Compose 输出完整 COMPOSE_TO_GPT
+2. 用户整段复制到 GPT
+3. GPT 输出完整 GPT_TO_COMPOSE
+4. 用户整段复制回 Compose
+5. Compose 本地验证、执行，输出完整 COMPOSE_RESULT
+6. （可选）用户整段复制 COMPOSE_RESULT 回 GPT 继续审查或 Debug
+```
+
+三条硬规则：
+
+- **自包含**：每条消息独立可读，不依赖「见上文」
+- **可原样转发**：从标题到 `Copy/Paste Boundary` 整段复制
+- **事实与假设分离**：Facts 在 5–6 节，Hypotheses 在 9 节且 optional
+
+消息类型：
+
+| 类型 | 标题示例 | 方向 |
+|------|----------|------|
+| `COMPOSE_TO_GPT` | `# COMPOSE_TO_GPT: GPT-Compose Handoff` | Compose → GPT |
+| `GPT_TO_COMPOSE` | `# GPT_TO_COMPOSE: Evidence Request` | GPT → Compose |
+| `COMPOSE_RESULT` | `# COMPOSE_RESULT: Execution Result` | Compose → 用户/GPT |
 
 ## 适合什么场景
 
-- 复杂架构决策、多文件改动，希望 GPT 做高层推理
-- Debug 需要强推理，但 GPT 缺少项目上下文
-- 希望 Compose 不编造文件/API/测试结果，只基于证据行动
+- 复杂架构、多文件改动、大项目上下文不足
+- 希望 GPT **主动要证据**（Mode A1/A2）
+- 希望 Compose **不带偏** GPT（Anti-Anchoring）
+- 希望**零整理**手动桥接（Relay-Safe）
 
 ## 目录结构
 
 ```
 .cursor/
-  rules/
-    gpt-compose-bridge.mdc          # 常驻规则：桥接安全原则
-  skills/
-    gpt-compose-bridge/
-      SKILL.md                      # 主 Skill：Mode A / B / C
-      templates/
-        GPT_HANDOFF.md              # Compose → GPT 证据包
-        GPT_REPLY_EXPECTED.md       # GPT 应如何回复
-        COMPOSE_RESULT.md           # Compose 执行后回传
-scripts/
-  check_bridge.ps1                  # Bridge 结构自检（可选）
+  rules/gpt-compose-bridge.mdc
+  skills/gpt-compose-bridge/
+    SKILL.md
+    templates/
+      GPT_HANDOFF.md          # COMPOSE_TO_GPT 模板
+      GPT_REPLY_EXPECTED.md   # GPT_TO_COMPOSE 模板
+      COMPOSE_RESULT.md       # COMPOSE_RESULT 模板
+scripts/check_bridge.ps1
 ```
 
-## 三种模式
+## 模式一览
 
-| 模式 | 何时用 | Compose 做什么 |
-|------|--------|----------------|
-| **Mode A** Handoff | 设计、不熟悉项目、多文件改动 | 取证，生成 Handoff，**不改代码** |
-| **Mode B** Execute | 用户粘贴 GPT 计划回 Cursor | 验证符号存在 → 最小改动 → 跑检查 → 回传结果 |
-| **Mode C** Debug | 测试失败、实现不对 | 收集错误栈与相关代码 → 下一轮 Handoff |
+| 模式 | Compose 输出 | 用户复制给 | GPT 应回复 |
+|------|--------------|------------|------------|
+| **A1** | `COMPOSE_TO_GPT` | GPT | `GPT_TO_COMPOSE: Evidence Request` |
+| **A2** | `COMPOSE_TO_GPT` | GPT | `GPT_TO_COMPOSE: Diagnosis and Plan` |
+| **B** | 读入 `GPT_TO_COMPOSE` | — | — |
+| **B 完成** | `COMPOSE_RESULT` | GPT（可选） | 审查/下一轮 |
+| **C** | `COMPOSE_TO_GPT`（失败事实） | GPT | Evidence Request 或 Diagnosis |
 
-## 在 Cursor 里怎么用
+## 小项目 vs 大项目
 
-### Mode A：生成证据包
+**小项目：** 单轮 `COMPOSE_TO_GPT` → `GPT_TO_COMPOSE: Diagnosis and Plan` → Mode B
 
-```
-使用 gpt-compose-bridge skill。
+**大项目：** A1 → Evidence Request → A2 → Diagnosis and Plan → Mode B →（失败）Mode C
 
-任务：<你的目标>
+## Anti-Anchoring
 
-先不要改代码。读取项目，收集真实上下文，按 GPT_HANDOFF 模板生成可复制给 GPT 的证据包。
-```
+| 规则 | 说明 |
+|------|------|
+| Facts vs Hypotheses | 5–6 节只放事实；9 节放假设（may be wrong） |
+| In scope because | 只说明为何纳入范围，不是根因 |
+| Not Yet Inspected | 列出未读但可能相关的路径 |
+| Unable To Collect | 想查但失败的内容及原因 |
+| Competing diagnoses | GPT 复杂问题需多诊断对比 |
 
-### 在 ChatGPT 里粘贴
+## 示例 Prompt
 
-```
-你是上级架构师。下面是 Cursor Compose 从本地项目收集的真实证据。
-请不要假设你能读取项目文件。
-请基于这些证据给 Compose 一个可执行计划：
-1. 诊断
-2. 修改步骤
-3. 涉及文件
-4. 风险点
-5. 验证命令
-6. 如果证据不足，请明确要求 Compose 补充哪些文件或命令输出。
-
-[粘贴 GPT-Compose Handoff]
-```
-
-### Mode B：执行 GPT 计划
+### Cursor — 大项目 Mode A1
 
 ```
-使用 gpt-compose-bridge skill 的 Execute GPT Plan 模式。
-下面是 GPT 给出的计划。先验证计划中提到的文件/函数是否真实存在，再执行最小修改。
-执行后运行相关测试，并按 COMPOSE_RESULT 模板汇报。
-
-[粘贴 GPT 计划]
+使用 gpt-compose-bridge skill 的 Mode A1。
+这是大项目/不熟悉项目。
+请只做初步取证，不要给实现建议。
+输出完整 COMPOSE_TO_GPT，供我原封不动复制给外部 GPT。
 ```
 
-### Mode C：Debug 循环
+### ChatGPT — 收到 COMPOSE_TO_GPT 后
 
 ```
-使用 gpt-compose-bridge skill 的 Debug Loop 模式。
-测试失败。收集完整错误栈和相关代码，生成下一轮 GPT handoff，不要直接重写。
+你是外部 GPT。下面是我从 Cursor Compose 原封不动复制来的 COMPOSE_TO_GPT。
+请严格按 GPT_TO_COMPOSE 格式回复。
+如果证据不足，回复 GPT_TO_COMPOSE: Evidence Request。
+如果证据足够，回复 GPT_TO_COMPOSE: Diagnosis and Plan。
+不要要求我手动整理信息。
+包含 Copy/Paste Boundary 节。
+
+[整段 COMPOSE_TO_GPT]
 ```
 
-## 约束（必须遵守）
+### Cursor — Mode B
 
-**Compose 不得：**
+```
+使用 gpt-compose-bridge skill，Mode B。
+下面是我原封不动复制来的 GPT_TO_COMPOSE: Diagnosis and Plan。
+先本地验证，再最小改动，输出完整 COMPOSE_RESULT。
 
-- 假装 GPT 能看仓库
-- 从记忆概括代码，不读文件
-- 编造文件、API、函数、配置或命令输出
-
-**GPT 不得：**
-
-- 假设能读取未在 Handoff 中出现的文件
-- 引用仓库中不存在的符号（Compose 执行前会本地验证）
-
-## 复制到其他项目
-
-1. 将 `.cursor/rules/gpt-compose-bridge.mdc` 和 `.cursor/skills/gpt-compose-bridge/` 复制到目标项目
-2. 在真实 bug / 功能 / 测试失败上跑 Mode A → GPT → Mode B（失败则 Mode C）
-3. 可选：运行 `scripts/check_bridge.ps1` 确认文件齐全
+[整段 GPT_TO_COMPOSE]
+```
 
 ## 结构自检
 
@@ -109,6 +124,13 @@ powershell -ExecutionPolicy Bypass -File scripts/check_bridge.ps1
 
 ## 版本说明
 
-- **v1**：Rule + Skill + 三模板，手动桥接闭环
-- **v1.1**：README + 结构自检脚本
-- **未做（刻意延后）**：`/gpt-handoff` hook、自动生成 Handoff 脚本——需在真实项目上验证 v1 后再加
+- **v1**：Rule + Skill + 三模板
+- **v1.1**：README + 自检脚本 + git
+- **v1.2**：Evidence Request (A1/A2) + Anti-Anchoring + **Relay-Safe Copy/Paste**
+- **未做**：hook / 自动命令——真实项目压力测试后再加
+
+## 推荐下一步
+
+```text
+审查 v1.2 → commit → push → 复制到真实项目 → Mode A1 压力测试
+```

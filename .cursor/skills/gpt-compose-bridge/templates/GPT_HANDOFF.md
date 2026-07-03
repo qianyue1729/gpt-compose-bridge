@@ -1,4 +1,12 @@
-# GPT-Compose Handoff
+# COMPOSE_TO_GPT: GPT-Compose Handoff
+
+## Relay Instruction
+You are the external GPT. The user copied this message verbatim from Cursor Compose.
+You cannot access the repository directly.
+Use only the evidence in this message.
+If evidence is insufficient, return a `GPT_TO_COMPOSE: Evidence Request`.
+If evidence is sufficient, return a `GPT_TO_COMPOSE: Diagnosis and Plan`.
+Do not ask the user to manually interpret or summarize anything.
 
 ## 1. User Goal
 <Restate the user's actual goal.>
@@ -14,27 +22,25 @@
 - Current branch:
 - Git status summary:
 
-## 4. Relevant Files and Evidence
+## 4. Task Type and Evidence Mode
+- Task type: <bug fix | new feature | refactor | review | performance | other>
+- Evidence mode: <A1 Evidence Request Setup | A2 Evidence Delivery | single-round handoff | Mode C debug handoff>
+- GPT reply requested: <GPT_TO_COMPOSE Evidence Request | GPT_TO_COMPOSE Diagnosis and Plan>
+
+## 5. Facts: Files and Evidence
+
+Facts only. No root-cause claims. No implementation suggestions.
 
 ### File: path/to/file.ext
-Why relevant:
-- <reason>
+In scope because:
+- <why this file was included — not a root-cause judgment>
 
 Evidence:
 ```<language>
-<exact excerpt>
+<exact excerpt with line context when possible>
 ```
 
-### File: path/to/another.ext
-Why relevant:
-- <reason>
-
-Evidence:
-```<language>
-<exact excerpt>
-```
-
-## 5. Commands Run
+## 6. Facts: Commands Run
 
 ```bash
 <command>
@@ -46,26 +52,41 @@ Output:
 <exact relevant output>
 ```
 
-## 6. Current Hypotheses
-- <hypothesis 1, clearly marked as hypothesis>
-- <hypothesis 2, clearly marked as hypothesis>
+## 7. Not Yet Inspected
+- <path, directory, test suite, or doc not yet read — and why it may matter>
 
-## 7. Known Constraints
-- <do not break existing API>
-- <must preserve tests>
-- <must avoid large refactor>
-- <version constraints>
+## 8. Unable To Collect
+- <evidence wanted but not obtained>
+  - Reason: <file missing | permission denied | command failed | timeout | etc.>
 
-## 8. What I Need From GPT
+## 9. Compose Hypotheses
 
-Please provide:
+Optional. May be wrong. GPT may ignore or explicitly reject these.
 
-1. Diagnosis or architectural judgment.
-2. A step-by-step implementation plan.
-3. Exact files likely to change.
-4. Risks or missing evidence.
-5. Validation commands to run after implementation.
+- (hypothesis, confidence: low|medium|high) <statement>
+
+## 10. Known Constraints
+- <constraint>
+
+## 11. What I Need From GPT
+
+Reply with a complete `GPT_TO_COMPOSE` message that the user can copy verbatim back to Cursor Compose.
+
+### If `GPT_TO_COMPOSE Evidence Request` (Mode A1)
+Return only `# GPT_TO_COMPOSE: Evidence Request`.
+List exact P0/P1/P2 files, globs, and commands.
+Do not give a final implementation plan yet.
+
+### If `GPT_TO_COMPOSE Diagnosis and Plan` (Mode A2 or single-round)
+Return only `# GPT_TO_COMPOSE: Diagnosis and Plan`.
+Independently evaluate the facts. You may reject Compose Hypotheses.
+For complex issues, include competing diagnoses before recommending one.
 
 Do not assume access to files not shown above.
 Do not invent APIs or file contents.
-If evidence is insufficient, ask for the exact additional files or commands needed.
+If evidence is still insufficient, return Evidence Request instead of guessing.
+
+## 12. Copy/Paste Boundary
+
+The entire message above — from `# COMPOSE_TO_GPT` through this section — is intended to be copied verbatim into the external GPT chat.
+Do not copy anything outside this message block.

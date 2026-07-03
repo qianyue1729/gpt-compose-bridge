@@ -5,7 +5,14 @@ alwaysApply: true
 
 When the user asks to use external GPT guidance, treat Cursor Compose as the local executor and evidence collector.
 
-External GPT cannot see this repository. Before asking GPT for advice, provide real evidence:
+External GPT cannot see this repository.
+
+Relay-safe copy/paste is the default bridge behavior:
+- Compose outputs intended for external GPT must be self-contained and copyable as-is.
+- GPT replies pasted back into Compose should be treated as complete relay messages.
+- The user is a transport layer, not an editor; do not require the user to summarize, trim, or restructure bridge messages.
+
+Before asking GPT for advice, provide real evidence:
 - file paths
 - line-specific excerpts
 - commands run

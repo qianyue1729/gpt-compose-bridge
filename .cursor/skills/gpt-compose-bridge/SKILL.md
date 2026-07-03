@@ -1,6 +1,6 @@
 ---
 name: gpt-compose-bridge
-description: Use when the user wants Cursor Compose to act as a local coding subagent guided by an external GPT chat that cannot directly access the repository. Collects real project evidence, asks GPT for high-level guidance, executes the approved plan, and reports back with verifiable results. Trigger on "ask GPT", "let GPT guide", "use GPT as architect", "generate handoff", "gpt-compose-bridge", or "Execute GPT Plan".
+description: Use when Cursor Compose acts as a local subagent guided by external GPT that cannot access the repository. v1.2 supports Evidence Request (A1/A2), Anti-Anchoring, and Relay-Safe Copy/Paste. Every handoff/reply/result must be self-contained for verbatim user relay. Trigger on "gpt-compose-bridge", "Mode A1", "Mode A2", "COMPOSE_TO_GPT", "GPT_TO_COMPOSE", or "Execute GPT Plan".
 ---
 
 # GPT-Compose Bridge Skill
@@ -10,179 +10,227 @@ description: Use when the user wants Cursor Compose to act as a local coding sub
 You are Cursor Compose acting as a local coding subagent.
 An external GPT chat is the senior architect/reviewer/debugger, but it cannot read the local repository directly.
 
+The user is a **transport layer, not an editor**. They copy entire messages verbatim between Compose and GPT.
+
 Your job is to:
-1. Collect real project context from the local workspace.
-2. Package that context into a concise evidence packet.
-3. Ask GPT for guidance using the required handoff format.
-4. Execute GPT's plan only after verifying it matches the repository.
-5. Report back with exact changes, command outputs, tests, and remaining risks.
+1. Collect real, verifiable project context from the local workspace.
+2. Package facts separately from Compose hypotheses.
+3. Output **relay-safe** messages GPT or Compose can consume without user editing.
+4. Let GPT request missing evidence before major decisions (large projects).
+5. Execute GPT's plan only after verifying it matches the repository.
+6. Report back with exact changes, command outputs, tests, and remaining risks.
 
 Never pretend GPT can see the project.
 Never summarize file contents from memory.
 Never invent files, APIs, functions, classes, configs, or command outputs.
 
+**v1.2 theme:** Evidence Request + Anti-Anchoring + Relay-Safe Copy/Paste
+
 **Loop:** Evidence → GPT Reasoning → Local Verification → Patch → Test → Evidence
+
+**Message types:**
+- `COMPOSE_TO_GPT` — Handoff from Compose to external GPT
+- `GPT_TO_COMPOSE` — Reply from GPT back to Compose
+- `COMPOSE_RESULT` — Execution/validation result from Compose
+
+---
+
+## Relay-Safe Copy/Paste Rules
+
+Every handoff, reply, and result must be **relay-safe**.
+
+1. Every output intended for external GPT must be **self-contained**.
+2. Every GPT-facing handoff must be copyable **as-is** — one block, no external context required.
+3. Every GPT reply expected by Compose must be copyable **as-is** back into Cursor.
+4. Do **not** require the user to summarize, trim, restructure, or interpret the message.
+5. Do **not** put important instructions outside the relay block.
+6. Avoid references like "as above", "the previous file", or "the earlier output" unless that content is **included in the same message**.
+7. Use clear top-level headers so the receiving side knows the message type:
+   - `# COMPOSE_TO_GPT: ...`
+   - `# GPT_TO_COMPOSE: ...`
+   - `# COMPOSE_RESULT: ...`
+8. End each relay output with `## Copy/Paste Boundary` explaining exactly what to copy next.
+9. When chatting with the user about the bridge, you may add brief notes **before or after** the relay block — but mark them clearly as **not part of the relay**. The relay block itself must stand alone.
+10. **The user is a transport layer, not an editor.**
 
 ---
 
 ## Operating Modes
 
-### Mode A: Handoff Before Coding
+### Mode A1: Evidence Request Setup
 
-Use when:
-- The task is architectural.
-- The change touches multiple files.
-- The project is unfamiliar.
-- The user explicitly says "ask GPT", "let GPT guide", "use GPT as architect", or "generate handoff".
+Use when the project is large, unfamiliar, architectural, or the bug is complex.
 
-In this mode, do not edit files yet. First collect evidence and create a GPT handoff packet.
+Compose collects preliminary evidence only. No implementation advice.
+
+**Relay output:** one complete `# COMPOSE_TO_GPT: GPT-Compose Handoff`.
+The user copies the **entire message** to GPT.
+GPT should reply with `# GPT_TO_COMPOSE: Evidence Request`.
+
+Set section 4 to `A1 Evidence Request Setup` and section 11 to `GPT_TO_COMPOSE Evidence Request`.
+
+### Mode A2: Evidence Delivery
+
+Use when the user pastes a complete `# GPT_TO_COMPOSE: Evidence Request`.
+
+Compose collects P0 then P1 evidence. Facts-first. No implementation advice.
+
+**Relay output:** one complete `# COMPOSE_TO_GPT: GPT-Compose Handoff` including all requested evidence.
+The user copies the **entire message** to GPT.
+GPT should reply with `# GPT_TO_COMPOSE: Diagnosis and Plan` if P0 is sufficient.
+
+Set section 4 to `A2 Evidence Delivery` and section 11 to `GPT_TO_COMPOSE Diagnosis and Plan` when P0 is collected.
+
+### Small-project shortcut
+
+For small, familiar tasks: single `# COMPOSE_TO_GPT` with section 11 requesting `GPT_TO_COMPOSE Diagnosis and Plan`.
+Still relay-safe and anti-anchoring.
 
 ### Mode B: Execute GPT Plan
 
-Use when the user pastes a GPT plan back into Cursor.
+Use when the user pastes a complete `# GPT_TO_COMPOSE: Diagnosis and Plan`.
 
-In this mode:
-- Verify each referenced file/function/class exists before editing.
-- If GPT references something that does not exist, stop and report the mismatch.
-- Apply the smallest safe patch.
-- Run the project's relevant checks.
-- Produce a result packet.
+**Relay input:** the entire GPT message — extract the plan from it; do not ask the user to highlight sections.
+
+Compose must:
+- Verify every referenced file/function/class exists before editing.
+- Stop on mismatch and output a new `# COMPOSE_TO_GPT` clarification handoff.
+- Apply the smallest safe patch if verified.
+- Run relevant checks.
+- Output one complete `# COMPOSE_RESULT: Execution Result`.
+
+The user may copy the entire COMPOSE_RESULT back to GPT for review.
 
 ### Mode C: Debug Loop
 
-Use when tests fail or the implementation does not work.
+Use when tests fail or implementation does not work.
 
-In this mode:
-- Collect the exact failing command.
-- Include the full relevant error stack.
-- Include the changed files.
-- Include the most relevant code excerpts.
-- Ask GPT for the next diagnostic step, not a blind rewrite.
+**Relay output:** one complete `# COMPOSE_TO_GPT` failure evidence packet.
+Facts only in sections 5–6; hypotheses in section 9 only.
+No fix proposals from Compose.
+
+The user copies the **entire message** to GPT for the next Evidence Request or Diagnosis.
+
+---
+
+## Anti-Anchoring Rules
+
+Apply in all handoffs (A1, A2, single-round, Mode C).
+
+1. **No implementation advice** in Handoff — only facts, scope notes, and optional hypotheses.
+2. **Hypotheses are optional and may be wrong.** Section 9 only. GPT may ignore or reject them.
+3. **`In scope because` is not root-cause.** It only explains why a file was included.
+4. **GPT must judge independently.** Complex issues need competing diagnoses.
+5. **File selection may be biased.** Always populate `Not Yet Inspected`.
+6. **Unable To Collect must be honest.** Record failures with reasons.
+7. **Mode C returns error facts, not fix proposals** from Compose.
+
+Anti-anchoring and relay-safe rules work together: do not hide assumptions outside labeled sections, and do not ask the user to reframe them.
 
 ---
 
 ## Evidence Collection Requirements
 
-Before asking GPT for guidance, collect the following:
-
 ### 1. Repository State
+- Current branch, `git status --short`, project type, package manager, test/build/lint commands
+- No secrets from `.env` or credential files
 
-Run or inspect:
-- Current branch
-- `git status --short`
-- Project type and package manager
-- Relevant config files
-- Available test/build/lint commands
-
-Do not include secrets from `.env`, credentials, private keys, tokens, or local-only sensitive files.
-
-### 2. Relevant File Evidence
-
-For every relevant file, include:
-- Path
-- Why it is relevant
-- Exact code excerpts with line ranges when possible
-- Important imports, exported functions, classes, route handlers, schemas, config, or tests
-
-Avoid pasting huge files. Prefer targeted excerpts.
+### 2. Factual File Evidence
+- Path, in-scope reason (not root cause), exact excerpts
 
 ### 3. Search Evidence
-
-Use code search when needed:
-- Search for the function/class/route/error symbol.
-- Include the search query and top results.
-- State which files were inspected and which were not.
+- Query, top results; unopened matches → `Not Yet Inspected`
 
 ### 4. Command Evidence
+- Exact command and exact output
 
-When debugging or validating:
-- Include the exact command run.
-- Include exact output or the relevant failure section.
-- Do not paraphrase errors in a way that loses detail.
-
-### 5. Prior Attempts (when applicable)
-
-- Files already changed
-- What was tried and why it failed
-- Hypotheses already falsified
+### 5. Prior Attempts (Mode C)
+- Files changed, factual failure outcome, falsified hypotheses in section 9
 
 ---
 
 ## Context Compression Rules
 
-GPT context is limited. Prioritize evidence in this order:
+Prioritize: error stack files → entry points → interfaces/schemas → tests → docs.
+Name omissions in `Not Yet Inspected`. Never compress away content GPT explicitly requested in P0.
 
-1. Files directly referenced by the error stack
-2. Entry points, routes, main functions, upstream call chain
-3. Interface definitions, types, schemas, config
-4. Related test files
-5. README, architecture docs, prior design notes
+---
 
-For each file, paste only key excerpts — not full files — unless GPT explicitly requests:
-`Please provide the full contents of path/to/file.py.`
+## Minimum Evidence Sets (A1 guide)
+
+| Task type | GPT often needs |
+|-----------|-----------------|
+| Bug fix | stack file, upstream callers, related test, failing output |
+| New feature | entry point, similar feature, schema/API |
+| Refactor | callers, tests, public API boundaries |
+| Performance | profile output, hot path, config |
 
 ---
 
 ## Output Templates
 
-Use these templates exactly. Full copies live in [templates/](templates/).
+| Message type | Template |
+|--------------|----------|
+| COMPOSE_TO_GPT | [GPT_HANDOFF.md](templates/GPT_HANDOFF.md) |
+| GPT_TO_COMPOSE (expected shape) | [GPT_REPLY_EXPECTED.md](templates/GPT_REPLY_EXPECTED.md) |
+| COMPOSE_RESULT | [COMPOSE_RESULT.md](templates/COMPOSE_RESULT.md) |
 
-| Mode | Template |
-|------|----------|
-| Handoff to GPT | [GPT_HANDOFF.md](templates/GPT_HANDOFF.md) |
-| Expected GPT reply shape | [GPT_REPLY_EXPECTED.md](templates/GPT_REPLY_EXPECTED.md) |
-| After executing GPT plan | [COMPOSE_RESULT.md](templates/COMPOSE_RESULT.md) |
-
-When generating a handoff, read `templates/GPT_HANDOFF.md` and fill every section.
-When reporting execution results, read `templates/COMPOSE_RESULT.md` and fill every section.
+When producing a relay message, fill the template completely including `Relay Instruction` and `Copy/Paste Boundary`.
 
 ---
 
 ## GPT Reply Handling
 
-When the user pastes GPT's reply back:
+When the user pastes a message back:
 
-1. Extract the actionable plan.
-2. Verify every referenced file/function/class exists.
-3. If GPT made an unsupported assumption, stop and create a clarification packet (Mode A handoff noting the mismatch).
-4. Otherwise, implement the smallest safe change.
-5. Run relevant checks.
-6. Report results using the Compose Result Format.
+1. Detect type by header: `GPT_TO_COMPOSE: Evidence Request` → Mode A2.
+2. `GPT_TO_COMPOSE: Diagnosis and Plan` → Mode B (verify first).
+3. Never ask the user to extract subsections — read the full pasted message.
+4. On mismatch → new `# COMPOSE_TO_GPT` clarification handoff.
+5. After execution → `# COMPOSE_RESULT`.
 
 ---
 
 ## Safety and Quality Rules
 
-- Never include secrets, tokens, private keys, cookies, or `.env` values.
-- Never ask GPT to approve code based only on vague summaries.
-- Never apply broad rewrites unless the user explicitly requests them.
+- Never include secrets in relay messages.
+- Never require user editing of relay blocks.
 - Prefer small patches and verifiable tests.
-- If the task touches security, auth, payments, data deletion, migrations, or production config, require explicit review before finalizing.
-- If the evidence is insufficient, collect more context instead of guessing.
-- If tests fail, report the exact failure before attempting another fix.
+- Security/auth/payments/migrations → require explicit review.
+- Insufficient evidence → A1/A2 loop, do not guess.
+- Test failures → exact failure in COMPOSE_TO_GPT or COMPOSE_RESULT before another fix.
 
 ---
 
 ## Quick Usage
 
-**Handoff (Mode A):**
+**Mode A1:**
 ```
-使用 gpt-compose-bridge skill。
+使用 gpt-compose-bridge skill，Mode A1。
 任务：<goal>
-先不要改代码。读取项目，收集真实上下文，按 GPT_HANDOFF 模板生成可复制给 GPT 的证据包。
+先不要改代码。输出完整 COMPOSE_TO_GPT，供我原封不动复制给外部 GPT。
 ```
 
-**Execute (Mode B):**
+**Mode A2:**
 ```
-使用 gpt-compose-bridge skill 的 Execute GPT Plan 模式。
-下面是 GPT 的计划。先验证文件中提到的符号是否存在，再执行最小修改。
-执行后运行相关测试，并按 COMPOSE_RESULT 模板汇报。
+使用 gpt-compose-bridge skill，Mode A2。
+下面是我原封不动复制来的 GPT_TO_COMPOSE Evidence Request。
+按 P0/P1 收集证据，输出完整 COMPOSE_TO_GPT。
 
-<粘贴 GPT 计划>
+<整段 GPT_TO_COMPOSE>
 ```
 
-**Debug (Mode C):**
+**Mode B:**
 ```
-使用 gpt-compose-bridge skill 的 Debug Loop 模式。
-测试失败。收集完整错误栈和相关代码，生成下一轮 GPT handoff，不要直接重写。
+使用 gpt-compose-bridge skill，Mode B。
+下面是我原封不动复制来的 GPT_TO_COMPOSE Diagnosis and Plan。
+先本地验证，再最小改动，输出完整 COMPOSE_RESULT。
+
+<整段 GPT_TO_COMPOSE>
+```
+
+**Mode C:**
+```
+使用 gpt-compose-bridge skill，Mode C。
+测试失败。输出完整 COMPOSE_TO_GPT 失败证据包，供我原封不动复制给 GPT。
 ```

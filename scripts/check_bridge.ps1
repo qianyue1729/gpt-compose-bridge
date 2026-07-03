@@ -1,4 +1,4 @@
-# GPT-Compose Bridge structure self-check
+# GPT-Compose Bridge structure self-check (v1.2)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $fail = 0
@@ -26,7 +26,7 @@ function Require-Content($relPath, $pattern, $label) {
     }
 }
 
-Write-Host "GPT-Compose Bridge structure check"
+Write-Host "GPT-Compose Bridge structure check (v1.2)"
 Write-Host "Root: $root"
 Write-Host ""
 
@@ -36,17 +36,38 @@ $null = Require-File ".cursor/skills/gpt-compose-bridge/SKILL.md"
 $null = Require-File ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md"
 $null = Require-File ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md"
 $null = Require-File ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md"
+$null = Require-File "README.md"
+$null = Require-File "scripts/check_bridge.ps1"
 
 Write-Host ""
-Write-Host "Content checks:"
+Write-Host "v1 core checks:"
 Require-Content ".cursor/rules/gpt-compose-bridge.mdc" "alwaysApply:\s*true" "alwaysApply: true"
 Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "name:\s*gpt-compose-bridge" "SKILL name frontmatter"
-Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Mode A:" "Mode A defined"
 Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Mode B:" "Mode B defined"
 Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Mode C:" "Mode C defined"
-Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "GPT_HANDOFF\.md" "GPT_HANDOFF template reference"
-Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "GPT_REPLY_EXPECTED\.md" "GPT_REPLY_EXPECTED template reference"
-Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "COMPOSE_RESULT\.md" "COMPOSE_RESULT template reference"
+
+Write-Host ""
+Write-Host "v1.2 Evidence + Anti-Anchoring checks:"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Mode A1" "Mode A1 defined"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Mode A2" "Mode A2 defined"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Anti-Anchoring" "Anti-Anchoring rules"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md" "Not Yet Inspected" "Not Yet Inspected section"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md" "Unable To Collect" "Unable To Collect section"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md" "Compose Hypotheses" "Compose Hypotheses section"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md" "Evidence Request" "Evidence Request mode"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md" "Competing Diagnoses" "Competing Diagnoses section"
+Require-Content "README.md" "v1\.2" "v1.2 documented in README"
+
+Write-Host ""
+Write-Host "v1.2 Relay-Safe checks:"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Relay-Safe Copy/Paste" "Relay-Safe rules in SKILL"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md" "COMPOSE_TO_GPT" "COMPOSE_TO_GPT header"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md" "Copy/Paste Boundary" "Copy/Paste Boundary in HANDOFF"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md" "GPT_TO_COMPOSE" "GPT_TO_COMPOSE header"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md" "Copy/Paste Boundary" "Copy/Paste Boundary in REPLY"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md" "COMPOSE_RESULT" "COMPOSE_RESULT header"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md" "Copy/Paste Boundary" "Copy/Paste Boundary in RESULT"
+Require-Content "README.md" "Relay-Safe Copy/Paste" "Relay workflow in README"
 
 Write-Host ""
 if ($fail -eq 0) {
