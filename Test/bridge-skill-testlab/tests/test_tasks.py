@@ -38,3 +38,34 @@ def test_user_cannot_read_other_users_tasks(client):
     )
 
     assert response.status_code == 403, f"Expected 403, got {response.status_code}"
+
+
+def test_user_list_tasks_returns_only_own_tasks(client):
+    register_user(client, "alice_list", "alice_list@example.com")
+    register_user(client, "bob_list", "bob_list@example.com")
+
+    alice_token = login_user(client, "alice_list")
+    bob_token = login_user(client, "bob_list")
+
+    alice_task = client.post(
+        "/tasks",
+        json={"title": "Alice list task", "description": ""},
+        headers=auth_header(alice_token),
+    ).json()
+
+    bob_task = client.post(
+        "/tasks",
+        json={"title": "Bob list task", "description": ""},
+        headers=auth_header(bob_token),
+    ).json()
+
+    list_resp = client.get("/tasks", headers=auth_header(bob_token))
+    assert list_resp.status_code == 200
+
+    tasks = list_resp.json()
+    task_ids = {task["id"] for task in tasks}
+    owner_ids = {task["owner_id"] for task in tasks}
+
+    assert bob_task["id"] in task_ids
+    assert alice_task["id"] not in task_ids
+    assert owner_ids == {bob_task["owner_id"]}

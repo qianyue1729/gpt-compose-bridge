@@ -5,25 +5,40 @@ This result was produced by Cursor Compose after executing or validating a GPT_T
 The user may copy this entire result back to GPT for review.
 Do not ask the user to summarize or trim this message.
 
+## Session Header
+- Task: <one-line goal>
+- Round: <n>
+- Phase: result-review
+- History digest (facts only, max 5 bullets):
+  - <round k: outcome>
+
 ## 1. Summary
 <What changed and why, or what was verified without changes.>
 
-## 2. Files Changed
-- path/to/file.ext
-  - <specific change>
-- <or "none — verification-only run">
+## 2. Per-Step Execution
+| Step | Action | Check | Result |
+|------|--------|-------|--------|
+| 1 | <action> | `<command>` | <pass / fail — exact output digest> |
+| 2 | <action> | `<command>` | <pass / fail> |
 
-## 3. Local Verification Performed
+<If execution stopped early, state at which step and why.>
+
+## 3. Diff
+
+```diff
+<actual `git diff` output of all changes, or "no changes — verification-only run">
+```
+
+## 4. Local Verification Performed
 - `<symbol/file>` — <exists | missing | mismatch>; <detail>
-- `<another check>` — <result>
 
-## 4. Validation Commands
+## 5. Final Validation
 
 ```bash
 <command>
 ```
 
-## 5. Result
+Result:
 
 ```text
 <exact output>

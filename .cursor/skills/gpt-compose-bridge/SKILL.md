@@ -1,6 +1,6 @@
 ---
 name: gpt-compose-bridge
-description: Use when Cursor Compose acts as a local subagent guided by external GPT that cannot access the repository. v1.2 supports Evidence Request (A1/A2), Anti-Anchoring, and Relay-Safe Copy/Paste. Every handoff/reply/result must be self-contained for verbatim user relay. Trigger on "gpt-compose-bridge", "Mode A1", "Mode A2", "COMPOSE_TO_GPT", "GPT_TO_COMPOSE", or "Execute GPT Plan".
+description: Use when Cursor Compose acts as a local subagent guided by external GPT that cannot access the repository. v1.3 supports Evidence Request (A1/A2), Anti-Anchoring, Relay-Safe Copy/Paste, Session Continuity, and Guided Micro-Step Execution for weak executors. Every handoff/reply/result must be self-contained for verbatim user relay. Trigger on "gpt-compose-bridge", "Mode A1", "Mode A2", "COMPOSE_TO_GPT", "GPT_TO_COMPOSE", or "Execute GPT Plan".
 ---
 
 # GPT-Compose Bridge Skill
@@ -24,7 +24,9 @@ Never pretend GPT can see the project.
 Never summarize file contents from memory.
 Never invent files, APIs, functions, classes, configs, or command outputs.
 
-**v1.2 theme:** Evidence Request + Anti-Anchoring + Relay-Safe Copy/Paste
+**v1.3 theme:** Evidence Request + Anti-Anchoring + Relay-Safe Copy/Paste + Session Continuity + Guided Micro-Step Execution
+
+**Design goal:** the local Compose model may be much weaker than the guiding GPT. GPT owns all reasoning and fine-grained control; Compose owns hands (read, run, edit, verify). Executed faithfully, the pair should approach the output quality of a single high-end model.
 
 **Loop:** Evidence → GPT Reasoning → Local Verification → Patch → Test → Evidence
 
@@ -32,6 +34,28 @@ Never invent files, APIs, functions, classes, configs, or command outputs.
 - `COMPOSE_TO_GPT` — Handoff from Compose to external GPT
 - `GPT_TO_COMPOSE` — Reply from GPT back to Compose
 - `COMPOSE_RESULT` — Execution/validation result from Compose
+
+---
+
+## Session Header (all relay messages)
+
+Web GPT chats lose context, hit length limits, or get restarted. Every relay message must begin with a Session Header immediately after the Relay Instruction:
+
+```md
+## Session Header
+- Task: <one-line goal, stable across rounds>
+- Round: <n>
+- Phase: <A1 | A2 | B | C | result-review>
+- Executor profile: <e.g. "local Compose model, follow micro-steps strictly">
+- History digest (facts only, max 5 bullets):
+  - <round k: what was collected / decided / changed / failed>
+```
+
+Rules:
+1. Any single relay message must be enough for a **brand-new GPT chat** to take over the session.
+2. The History digest contains outcomes, not reasoning — e.g. "R2: patched dependencies.py, pytest 5 passed" not "we think the bug is…".
+3. Rejected hypotheses stay rejected: record them in the digest so no round reintroduces them.
+4. Round numbers increase monotonically; never reuse a round number.
 
 ---
 
@@ -95,9 +119,9 @@ Use when the user pastes a complete `# GPT_TO_COMPOSE: Diagnosis and Plan`.
 Compose must:
 - Verify every referenced file/function/class exists before editing.
 - Stop on mismatch and output a new `# COMPOSE_TO_GPT` clarification handoff.
-- Apply the smallest safe patch if verified.
+- Execute the plan **step by step in order** (see Guided Micro-Step Execution below); run each step's check before starting the next.
 - Run relevant checks.
-- Output one complete `# COMPOSE_RESULT: Execution Result`.
+- Output one complete `# COMPOSE_RESULT: Execution Result` with per-step outcomes and the actual diff.
 
 The user may copy the entire COMPOSE_RESULT back to GPT for review.
 
@@ -126,6 +150,44 @@ Apply in all handoffs (A1, A2, single-round, Mode C).
 7. **Mode C returns error facts, not fix proposals** from Compose.
 
 Anti-anchoring and relay-safe rules work together: do not hide assumptions outside labeled sections, and do not ask the user to reframe them.
+
+---
+
+## Guided Micro-Step Execution (weak executor mode)
+
+Assume the local Compose model is weaker than the guiding GPT. The protocol compensates by moving all judgment to GPT and making execution mechanical.
+
+**For GPT (plan authoring):**
+1. Break the plan into **micro-steps**: one step = one edit or one command, in one file, with one observable outcome.
+2. Every step must carry a **step contract**: Action, File, Exact change (quote the intended code when practical), Check command, Expected check output.
+3. Never write "refactor X appropriately" or "fix the logic" — spell out the target state so a literal-minded executor cannot drift.
+4. Order steps so each leaves the repo in a runnable state when possible.
+
+**For Compose (plan execution):**
+1. Execute steps strictly in order. Do not reorder, merge, skip, or add steps.
+2. Do not improvise beyond the plan. No opportunistic refactors, renames, or cleanup.
+3. After each step, run its Check. Record the exact output.
+4. On any Check failure: **stop immediately**. Do not attempt creative fixes. Emit a Mode C handoff naming the failed step number, the exact command, and the exact output.
+5. If a step is ambiguous or conflicts with the repository, stop and emit a clarification handoff **quoting the step verbatim** — do not guess the intent.
+6. COMPOSE_RESULT must include a per-step outcome table and the actual diff (`git diff` output) so GPT can review line by line.
+
+**Escalation rule:**
+If the same check fails after **2 GPT-guided fix rounds**, the next COMPOSE_TO_GPT must include the full attempt history (what was tried, exact failures) and explicitly ask GPT to reconsider the diagnosis rather than issue another patch.
+
+---
+
+## Pre-Relay Self-Check (Compose)
+
+Before emitting any relay message, verify:
+
+- [ ] Correct top-level header (`COMPOSE_TO_GPT` / `COMPOSE_RESULT`)
+- [ ] Session Header present with Task, Round, Phase, History digest
+- [ ] Every template section filled, or explicitly marked `N/A — <reason>` (never silently dropped)
+- [ ] Facts sections contain paths, exact excerpts, exact command output — no paraphrased errors
+- [ ] No implementation advice in A1/A2/C handoffs
+- [ ] `Copy/Paste Boundary` is the final section
+
+If any item fails, fix the message before showing it to the user.
 
 ---
 

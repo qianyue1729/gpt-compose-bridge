@@ -6,3 +6,9 @@ build/
 dist/
 .venv/
 venv/
+
+# ChatGPT web session (cookies/credentials) - never commit
+scripts/.chatgpt-profile/
+
+# Harness session state and backups
+.harness/

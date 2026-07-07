@@ -3,10 +3,20 @@
 ## Relay Instruction
 You are the external GPT. The user copied this message verbatim from Cursor Compose.
 You cannot access the repository directly.
-Use only the evidence in this message.
+Use only the evidence in this message. This message is self-contained: even in a brand-new chat, the Session Header below gives you everything needed to take over.
+The local executor may be a weaker model: your plans must use micro-steps with per-step checks (see section 11).
 If evidence is insufficient, return a `GPT_TO_COMPOSE: Evidence Request`.
 If evidence is sufficient, return a `GPT_TO_COMPOSE: Diagnosis and Plan`.
 Do not ask the user to manually interpret or summarize anything.
+
+## Session Header
+- Task: <one-line goal, stable across rounds>
+- Round: <n>
+- Phase: <A1 | A2 | C>
+- Executor profile: <e.g. "local Compose model, follow micro-steps strictly">
+- History digest (facts only, max 5 bullets):
+  - <round k: what was collected / decided / changed / failed>
+  - <rejected hypotheses stay listed here so they are not reintroduced>
 
 ## 1. User Goal
 <Restate the user's actual goal.>
@@ -81,6 +91,7 @@ Do not give a final implementation plan yet.
 Return only `# GPT_TO_COMPOSE: Diagnosis and Plan`.
 Independently evaluate the facts. You may reject Compose Hypotheses.
 For complex issues, include competing diagnoses before recommending one.
+Write the plan as micro-steps: one step = one edit or command, with File, Exact change, Check command, and Expected output. The executor will follow them literally and will not improvise.
 
 Do not assume access to files not shown above.
 Do not invent APIs or file contents.

@@ -1,4 +1,4 @@
-# GPT-Compose Bridge structure self-check (v1.2)
+# GPT-Compose Bridge structure self-check (v1.3)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $fail = 0
@@ -26,7 +26,7 @@ function Require-Content($relPath, $pattern, $label) {
     }
 }
 
-Write-Host "GPT-Compose Bridge structure check (v1.2)"
+Write-Host "GPT-Compose Bridge structure check (v1.3)"
 Write-Host "Root: $root"
 Write-Host ""
 
@@ -68,6 +68,18 @@ Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.
 Require-Content ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md" "COMPOSE_RESULT" "COMPOSE_RESULT header"
 Require-Content ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md" "Copy/Paste Boundary" "Copy/Paste Boundary in RESULT"
 Require-Content "README.md" "Relay-Safe Copy/Paste" "Relay workflow in README"
+
+Write-Host ""
+Write-Host "v1.3 Guided Execution checks:"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Session Header" "Session Header in SKILL"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Guided Micro-Step Execution" "Guided Execution rules"
+Require-Content ".cursor/skills/gpt-compose-bridge/SKILL.md" "Pre-Relay Self-Check" "Pre-Relay Self-Check"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_HANDOFF.md" "Session Header" "Session Header in HANDOFF"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md" "Session Header" "Session Header in REPLY"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/GPT_REPLY_EXPECTED.md" "micro-steps" "Micro-step plan format"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md" "Per-Step Execution" "Per-step table in RESULT"
+Require-Content ".cursor/skills/gpt-compose-bridge/templates/COMPOSE_RESULT.md" "Session Header" "Session Header in RESULT"
+Require-Content "README.md" "v1\.3" "v1.3 documented in README"
 
 Write-Host ""
 if ($fail -eq 0) {
