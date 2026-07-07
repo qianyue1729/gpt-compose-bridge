@@ -17,9 +17,12 @@ def create_task(db: Session, data: TaskCreate, owner: User) -> Task:
 
 
 def list_tasks(db: Session, user: User) -> list[Task]:
-    # BUG 1: ignores owner filter for regular users; returns all tasks in DB.
-    _ = user
-    return db.query(Task).order_by(Task.id).all()
+    return (
+        db.query(Task)
+        .filter(Task.owner_id == user.id)
+        .order_by(Task.id)
+        .all()
+    )
 
 
 def get_task(db: Session, task_id: int, user: User) -> Task | None:

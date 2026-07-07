@@ -25,9 +25,10 @@
 
 ```powershell
 # 基线（预期大量失败）
-cd Test/meterapi; python -m pytest -q
+cd Test/meterapi; python -m pytest -q; cd ../..
 
 # harness 压测
-python scripts/gpt_harness.py run --repo Test/meterapi --new-chat `
+python .cursor/skills/gpt-harness/scripts/gpt_harness.py run --repo Test/meterapi --new-chat `
+  --check "python -m pytest -q" `
   --goal "Implement the three service stubs (apikey_service, metering_service, billing_service) so that 'python -m pytest -q' passes all tests. Contracts are in each stub's docstring; tests are the spec. Do not modify tests, routes, models, or plans."
 ```

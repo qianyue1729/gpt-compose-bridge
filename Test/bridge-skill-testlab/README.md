@@ -1,6 +1,6 @@
 # BridgeSkill-TestLab
 
-专门用于 **GPT-Compose Bridge v1.2** 压力测试的中等复杂度 FastAPI 项目。
+带真实 bug 的中等复杂度 FastAPI 项目，用于 [`gpt_harness.py`](../../.cursor/skills/gpt-harness/scripts/gpt_harness.py) 全自动 bugfix 压测。
 
 ## 功能
 
@@ -31,19 +31,17 @@ FAILED tests/test_tasks.py::test_user_cannot_read_other_users_tasks
 FAILED tests/test_admin.py::test_admin_can_read_all_tasks
 ```
 
-## Bridge 压力测试流程
+## Harness 压测流程
 
-1. 确保项目根目录或本目录已包含 `.cursor/`（Bridge v1.2）
-2. 在 Cursor 中对**本目录**运行 **Mode A1**
-3. 将 `COMPOSE_TO_GPT` 整段复制给外部 GPT
-4. 期望 GPT 返回 `GPT_TO_COMPOSE: Evidence Request`，要求补读：
-   - `app/auth/dependencies.py`
-   - `app/routes/tasks.py`
-   - `app/routes/admin.py`
-   - `app/services/task_service.py`
-   - `tests/test_tasks.py`
-   - `tests/test_admin.py`
-5. Mode A2 → Diagnosis and Plan → Mode B 修复 → pytest 全绿
+```powershell
+python .cursor/skills/gpt-harness/scripts/gpt_web_relay.py login   # 仅需一次
+python .cursor/skills/gpt-harness/scripts/gpt_harness.py run --repo Test/bridge-skill-testlab --new-chat `
+  --check "python -m pytest -q" `
+  --goal "Fix the failing test(s) in tests/. Find the root cause in the app code and apply a minimal fix. Do NOT modify any files under tests/."
+```
+
+`--check` 会自动把当前失败的 pytest 输出注入第一条消息，GPT 无需再花轮次收集证据；
+`finish done` 也会被 harness 自动验证（重跑 `pytest -q`），不通过就打回去继续。
 
 ## 目录结构
 

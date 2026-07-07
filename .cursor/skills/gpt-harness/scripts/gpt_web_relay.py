@@ -1,27 +1,17 @@
-"""GPT Web Relay - automates the ChatGPT-web side of the GPT-Compose Bridge.
+"""GPT Web Relay - browser transport for gpt_harness.py.
 
-Turns the manual copy/paste relay into (almost) one keystroke each way:
-
-  Cursor Compose ──copy──> [this script] ──> chatgpt.com ──> [this script] ──paste──> Cursor
+Drives chatgpt.com with Playwright using a persistent Chrome profile, so the
+login survives across harness runs. This module has no CLI workflow of its
+own beyond one-time login; `gpt_harness.py run` is the only consumer of
+`launch_context` / `open_chat` / `wait_for_login` / `relay_once`.
 
 Commands
 --------
   python gpt_web_relay.py login
       Open a persistent browser window. Log in to chatgpt.com manually once.
-      The session is saved to scripts/.chatgpt-profile and reused afterwards.
-
-  python gpt_web_relay.py send --in handoff.md [--out reply.md] [--new-chat]
-      Send one relay message from a file, wait for the full reply,
-      write it to --out (default: print to stdout) and the clipboard.
-
-  python gpt_web_relay.py watch [--new-chat]
-      Clipboard mode (recommended). The script watches your clipboard:
-      - You copy a full "# COMPOSE_TO_GPT ..." (or "# COMPOSE_RESULT ...")
-        block in Cursor.
-      - The script pastes it into ChatGPT, waits for the reply to finish,
-        and puts the reply back into your clipboard.
-      - You paste it into Cursor. That's the whole loop.
-      Stop with Ctrl+C.
+      The session is saved to .chatgpt-profile (next to this script) and reused afterwards
+      by gpt_harness.py (and by re-running this command, if the session ever
+      needs re-authenticating).
 
 Notes
 -----
@@ -46,21 +36,30 @@ PROFILE_DIR = Path(__file__).resolve().parent / ".chatgpt-profile"
 CHATGPT_URL = "https://chatgpt.com/"
 
 PROMPT_INPUT = "#prompt-textarea"
+NO_AUTH_MODAL = '[data-testid="modal-no-auth-rate-limit"]'
 SEND_BUTTON = '[data-testid="send-button"]'
 STOP_BUTTON = '[data-testid="stop-button"]'
 ASSISTANT_MSG = '[data-message-author-role="assistant"]'
 COPY_TURN_BUTTON = '[data-testid="copy-turn-action-button"]'
 
-# Clipboard contents starting with one of these headers are treated as
-# outbound relay messages (see gpt-compose-bridge SKILL.md, Message types).
-OUTBOUND_HEADERS = ("# COMPOSE_TO_GPT", "# COMPOSE_RESULT")
-
 REPLY_TIMEOUT_S = 900  # 15 min ceiling for one GPT answer
-POLL_INTERVAL_S = 1.0
 
 
 def log(msg: str) -> None:
     print(f"[relay] {msg}", flush=True)
+
+
+class NotLoggedInError(RuntimeError):
+    """chatgpt.com is running as anonymous and hit the login-required modal."""
+
+
+def assert_logged_in(page) -> None:
+    if page.locator(NO_AUTH_MODAL).count() > 0:
+        raise NotLoggedInError(
+            "chatgpt.com shows the login-required modal (anonymous rate limit). "
+            "Run `python gpt_web_relay.py login` (from this script's directory), "
+            "sign in once, then retry."
+        )
 
 
 def launch_context(playwright):
@@ -91,10 +90,12 @@ def wait_for_login(page) -> None:
     """Block until the prompt textarea exists (i.e. user is logged in)."""
     log("waiting for chatgpt.com prompt box (log in / solve challenges if asked)...")
     page.wait_for_selector(PROMPT_INPUT, timeout=0)
+    assert_logged_in(page)
     log("logged in, prompt box ready")
 
 
 def send_message(page, text: str) -> None:
+    assert_logged_in(page)
     box = page.locator(PROMPT_INPUT)
     box.click()
     # fill() sets content without key events, so newlines never trigger send.
@@ -161,84 +162,16 @@ def cmd_login(args) -> int:
     return 0
 
 
-def cmd_send(args) -> int:
-    import pyperclip
-    from playwright.sync_api import sync_playwright
-
-    text = Path(args.infile).read_text(encoding="utf-8")
-    with sync_playwright() as p:
-        context = launch_context(p)
-        page = open_chat(context, new_chat=args.new_chat)
-        wait_for_login(page)
-        reply = relay_once(page, text)
-        context.close()
-
-    pyperclip.copy(reply)
-    if args.outfile:
-        Path(args.outfile).write_text(reply, encoding="utf-8")
-        log(f"reply written to {args.outfile} (and clipboard)")
-    else:
-        print(reply)
-        log("reply copied to clipboard")
-    return 0
-
-
-def cmd_watch(args) -> int:
-    import pyperclip
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as p:
-        context = launch_context(p)
-        page = open_chat(context, new_chat=args.new_chat)
-        wait_for_login(page)
-
-        log("watch mode: copy a '# COMPOSE_TO_GPT' / '# COMPOSE_RESULT' block "
-            "in Cursor; the GPT reply will land in your clipboard. Ctrl+C to stop.")
-        last_seen = pyperclip.paste()
-        try:
-            while True:
-                time.sleep(POLL_INTERVAL_S)
-                clip = pyperclip.paste()
-                if clip == last_seen or not clip:
-                    continue
-                last_seen = clip
-                if not clip.lstrip().startswith(OUTBOUND_HEADERS):
-                    continue
-                log("outbound relay message detected in clipboard")
-                try:
-                    reply = relay_once(page, clip)
-                except Exception as exc:
-                    log(f"ERROR during relay: {exc}")
-                    log("fix the browser window state, then copy the message again")
-                    continue
-                pyperclip.copy(reply)
-                last_seen = reply
-                log("reply is in your clipboard - paste it into Cursor")
-        except KeyboardInterrupt:
-            log("stopped")
-        context.close()
-    return 0
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="gpt_web_relay",
-        description="Automate the ChatGPT-web side of the GPT-Compose Bridge.",
+        description="Browser transport for gpt_harness.py (chatgpt.com via Playwright).",
     )
     sub = parser.add_subparsers(dest="command", required=True)
-
     sub.add_parser("login", help="open browser for one-time manual ChatGPT login")
 
-    p_send = sub.add_parser("send", help="relay one message from a file")
-    p_send.add_argument("--in", dest="infile", required=True, help="file with COMPOSE_TO_GPT text")
-    p_send.add_argument("--out", dest="outfile", help="write reply here (default: stdout)")
-    p_send.add_argument("--new-chat", action="store_true", help="start a fresh conversation")
-
-    p_watch = sub.add_parser("watch", help="clipboard relay loop (recommended)")
-    p_watch.add_argument("--new-chat", action="store_true", help="start a fresh conversation")
-
     args = parser.parse_args()
-    return {"login": cmd_login, "send": cmd_send, "watch": cmd_watch}[args.command](args)
+    return {"login": cmd_login}[args.command](args)
 
 
 if __name__ == "__main__":
